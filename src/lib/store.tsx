@@ -109,6 +109,8 @@ interface Store {
   setActiveSetlist: (id: string) => void;
   addToSetlist: (setlistId: string, songId: string) => void;
   removeFromSetlist: (setlistId: string, songId: string) => void;
+  removeFromSetlistAt: (setlistId: string, index: number) => void;
+  insertInSetlistAt: (setlistId: string, songId: string, index: number) => void;
   moveInSetlist: (setlistId: string, fromIndex: number, toIndex: number) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   importData: (incoming: LibraryData) => void;
@@ -247,6 +249,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const removeFromSetlistAt = useCallback((setlistId: string, index: number) => {
+    setData((d) => ({
+      ...d,
+      setlists: d.setlists.map((s) => {
+        if (s.id !== setlistId) return s;
+        const ids = [...s.songIds];
+        ids.splice(index, 1);
+        return { ...s, songIds: ids };
+      }),
+    }));
+  }, []);
+
+  const insertInSetlistAt = useCallback((setlistId: string, songId: string, index: number) => {
+    setData((d) => ({
+      ...d,
+      setlists: d.setlists.map((s) => {
+        if (s.id !== setlistId || s.songIds.includes(songId)) return s;
+        const ids = [...s.songIds];
+        ids.splice(Math.max(0, Math.min(index, ids.length)), 0, songId);
+        return { ...s, songIds: ids };
+      }),
+    }));
+  }, []);
+
   const moveInSetlist = useCallback((setlistId: string, fromIndex: number, toIndex: number) => {
     setData((d) => ({
       ...d,
@@ -296,6 +322,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setActiveSetlist,
     addToSetlist,
     removeFromSetlist,
+    removeFromSetlistAt,
+    insertInSetlistAt,
     moveInSetlist,
     updateSettings,
     importData,

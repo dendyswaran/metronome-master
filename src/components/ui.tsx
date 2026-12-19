@@ -274,7 +274,7 @@ export function SegControl<T extends string | number>({
             aria-checked={active}
             onClick={() => onChange(opt.value)}
             className={`flex-1 border-rule font-semibold whitespace-nowrap transition-colors first:border-l-0 border-l ${
-              size === "lg" ? "min-h-12 px-3 text-[15px]" : "min-h-11 px-2.5 text-sm"
+              size === "lg" ? "min-h-12 px-3 text-base" : "min-h-11 px-2.5 text-sm"
             } ${active ? "bg-amber text-[#171203]" : "text-dim hover:text-ink hover:bg-panel2"}`}
           >
             {opt.label}

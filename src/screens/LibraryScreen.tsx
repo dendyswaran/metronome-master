@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../lib/types";
 import { formatDuration, songDurationSec } from "../lib/types";
 import { useStore, parseLibraryFile } from "../lib/store";
@@ -20,7 +20,8 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
     renameSetlist,
     deleteSetlist,
     setActiveSetlist,
-    removeFromSetlist,
+    removeFromSetlistAt,
+    insertInSetlistAt,
     moveInSetlist,
     addToSetlist,
     importData,
@@ -30,6 +31,7 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
   const [renameDraft, setRenameDraft] = useState("");
   const [confirmDeleteSet, setConfirmDeleteSet] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [removedUndo, setRemovedUndo] = useState<{ songId: string; title: string; setlistId: string; index: number } | null>(null);
   const [pickedSongId, setPickedSongId] = useState<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -65,6 +67,13 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
 
   const notInSetlist = data.songs.filter((s) => !activeSetlist?.songIds.includes(s.id));
 
+  // Auto-dismiss the remove-undo toast so it never lingers over the actions.
+  useEffect(() => {
+    if (!removedUndo) return;
+    const t = window.setTimeout(() => setRemovedUndo(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [removedUndo]);
+
   return (
     <div className="anim-rise mx-auto flex min-h-dvh w-full max-w-3xl flex-col sm:min-h-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
       {/* Masthead */}
@@ -74,7 +83,7 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
             <h1 className="font-cond text-3xl leading-none font-bold tracking-wide uppercase sm:text-5xl">
               Metronome<span className="text-amber">Master</span>
             </h1>
-            <p className="mt-1 font-mono text-[10px] font-bold tracking-[0.18em] whitespace-nowrap text-faint uppercase sm:text-[11px] sm:tracking-[0.22em]">
+            <p className="mt-1 font-mono text-[11px] font-bold tracking-[0.18em] whitespace-nowrap text-faint uppercase sm:tracking-[0.22em]">
               Live setlist click · loud in ears
             </p>
           </div>
@@ -217,7 +226,7 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
                         </span>
                       ) : null}
                     </span>
-                    <span className="block truncate text-[13px] text-dim sm:text-sm">
+                    <span className="block truncate text-sm text-dim">
                       {song.artist || "—"} · {song.beatsPerBar}/4
                       {song.countInBars ? ` · ${song.countInBars}-bar count-in` : " · no count-in"}
                     </span>
@@ -225,7 +234,7 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
 
                   <span className="shrink-0 text-right">
                     <span className="block font-mono text-xl leading-none font-extrabold text-ink tabular-nums sm:text-2xl">{song.bpm}</span>
-                    <span className="font-mono text-[10px] font-bold tracking-[0.18em] text-faint uppercase">BPM</span>
+                    <span className="font-mono text-[11px] font-bold tracking-[0.18em] text-faint uppercase">BPM</span>
                   </span>
 
                   <div className="mt-0.5 flex w-full shrink-0 items-center justify-end gap-1 border-t border-rule pt-0.5 sm:mt-0 sm:w-auto sm:justify-start sm:border-t-0 sm:pt-0">
@@ -246,7 +255,11 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
                     <IconButton
                       icon="x"
                       label={`Remove ${song.title || "song"} from setlist`}
-                      onClick={() => activeSetlist && removeFromSetlist(activeSetlist.id, song.id)}
+                      onClick={() => {
+                        if (!activeSetlist) return;
+                        setRemovedUndo({ songId: song.id, title: song.title || "Untitled song", setlistId: activeSetlist.id, index: i });
+                        removeFromSetlistAt(activeSetlist.id, i);
+                      }}
                     />
                   </div>
                 </div>
@@ -290,7 +303,7 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
           type="button"
           disabled={orderedSongs.length === 0}
           onClick={onPerform}
-          className="flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl bg-amber sm:min-h-16 font-cond text-2xl font-bold tracking-wide text-[#171203] uppercase shadow-[0_10px_32px_rgb(255_176_0/0.28)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+          className="flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl bg-amber sm:min-h-16 font-cond text-2xl font-bold tracking-wide text-[#171203] uppercase shadow-[0_6px_18px_rgb(255_176_0/0.16)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
         >
           <Icon name="play" size={28} /> Start tonight’s set
         </button>
@@ -317,6 +330,35 @@ export function LibraryScreen({ onOpenSong, onPerform, onSettings, onAddSong }: 
           Songs save on this device · export a backup in Settings
         </p>
       </div>
+
+      {removedUndo ? (
+        <div
+          className="fixed inset-x-4 bottom-[calc(max(1.5rem,env(safe-area-inset-bottom))+0.5rem)] z-40 mx-auto flex max-w-lg items-center gap-3 rounded-2xl border border-rule2 bg-panel px-4 py-3 shadow-2xl"
+          role="status"
+        >
+          <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+            Removed “{removedUndo.title}” from this set
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              insertInSetlistAt(removedUndo.setlistId, removedUndo.songId, removedUndo.index);
+              setRemovedUndo(null);
+            }}
+            className="min-h-11 shrink-0 rounded-xl bg-amber px-4 font-semibold text-[#171203]"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setRemovedUndo(null)}
+            className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-panel2 hover:text-ink"
+          >
+            <Icon name="x" size={20} />
+          </button>
+        </div>
+      ) : null}
 
       {confirmDeleteSet && activeSetlist ? (
         <div className="fixed inset-0 z-40 grid place-items-end bg-black/70 p-4 sm:place-items-center" role="alertdialog" aria-label="Delete setlist">

@@ -25,7 +25,8 @@
       "display-song": { "displayName": "Display Song Title", "purpose": "Current song title on the performance screen; 3.75rem (sm:text-6xl) at 640px." },
       "headline": { "displayName": "Headline / CTA (Barlow Condensed)", "purpose": "Set name (1.25rem, 1.875rem at 640px), section heads (1.5rem), modal titles (1.5rem), and all primary CTA labels (1.125rem–1.5rem)." },
       "bpm-performance": { "displayName": "Performance BPM (JetBrains Mono)", "purpose": "The stage readout: 7.5rem (10rem at 640px), 800 weight, tabular, tracking -0.04em. Stage equipment, not prose." },
-      "bpm-row": { "displayName": "Row BPM (JetBrains Mono)", "purpose": "Run-sheet right-hand tempo: 1.25rem (1.5rem at 640px), 800 weight, tabular, over a 10px faint BPM caption." },
+      "bpm-performance-lg": { "displayName": "Performance BPM — large (JetBrains Mono)", "purpose": "bpm-performance at sm (640px)+: 10rem, 800 weight, tabular, tracking -0.04em. Added in the critique polish pass so the detector ramp and the shipped sm:text-[10rem] agree." },
+      "bpm-row": { "displayName": "Row BPM (JetBrains Mono)", "purpose": "Run-sheet right-hand tempo: 1.25rem (1.5rem at 640px), 800 weight, tabular, over an 11px faint BPM caption." },
       "title": { "displayName": "Title (Archivo)", "purpose": "Song titles in library rows (1rem, 1.125rem at 640px, 600) and modal/secondary button labels." },
       "body": { "displayName": "Body (Archivo)", "purpose": "Secondary copy at 0.8125–0.875rem in dim/faint; help text, hints, settings descriptions." },
       "label-mono": { "displayName": "Label Mono (JetBrains Mono)", "purpose": "Field labels (11px/0.18em faint), status words, chips (12px/0.08em), stamps (11px/0.22em 800), footer hints (11px/0.14em). All uppercase." }

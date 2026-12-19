@@ -84,8 +84,7 @@ export function SettingsScreen({ onBack }: Props) {
             <Icon name="zap" size={22} className="text-amber" filled /> Loudness
           </h2>
           <p className="mt-1 text-sm text-dim">
-            Master boost drives a limiter so the click hits the ceiling cleanly. The hardest limit is your
-            phone’s headphone amp — use wired in-ears, or run a line/headphone-out into the mixer for true stage volume.
+            Master boost drives a limiter so the click hits the ceiling cleanly — wired in-ears first, or a line/headphone-out into the mixer for true stage volume.
           </p>
 
           <div className="mt-4 rounded-2xl border border-rule bg-panel p-4">

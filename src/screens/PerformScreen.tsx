@@ -15,12 +15,13 @@ interface Props {
   queue: Song[];
   onDone: () => void;
   onExit: () => void;
+  onOpenSettings?: () => void;
 }
 
 
 type Phase = "idle" | "countin" | "playing";
 
-export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queue, onDone, onExit }: Props) {
+export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queue, onDone, onExit, onOpenSettings }: Props) {
   const { data, updateSong } = useStore();
   const settings = data.settings;
 
@@ -30,6 +31,16 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   const [countInBeat, setCountInBeat] = useState<number | null>(null);
   const [bar, setBar] = useState(0);
   const [flashKey, setFlashKey] = useState(0);
+  // Stage-only overrides: nudging tempo/volume on stage must not permanently
+  // rewrite the saved song. Overrides live per song id, reset on song change.
+  const [bpmOverride, setBpmOverride] = useState<number | null>(null);
+  const [volOverride, setVolOverride] = useState<number | null>(null);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const overrideSongIdRef = useRef<string | null>(null);
+
+  const effBpm = bpmOverride ?? song.bpm;
+  const effVolume = volOverride ?? song.volume;
+  const hasOverride = bpmOverride != null || volOverride != null;
 
   const songRef = useRef(song);
   songRef.current = song;
@@ -50,14 +61,14 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   const engineSong = useCallbackRef((): EngineSong => {
     const s = songRef.current;
     return {
-      bpm: s.bpm,
+      bpm: bpmOverride ?? s.bpm,
       beatsPerBar: s.beatsPerBar,
       subdivision: s.subdivision,
       clickSound: s.clickSound,
       accentOn: s.accentOn,
       countInBars: s.countInBars,
       totalBars: s.totalBars,
-      volume: s.volume,
+      volume: volOverride ?? s.volume,
     };
   });
 
@@ -149,6 +160,16 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
     };
   }, [playing, settings.wakeLock]);
 
+  // Overrides are per-song: clear them when the song changes so startPlayback
+  // (triggered by the change effect below) reads the saved values.
+  useEffect(() => {
+    if (overrideSongIdRef.current !== song.id) {
+      overrideSongIdRef.current = song.id;
+      setBpmOverride(null);
+      setVolOverride(null);
+    }
+  }, [song.id]);
+
   // Song change while playing: restart click at the new song's tempo.
   const firstSongRef = useRef(true);
   useEffect(() => {
@@ -165,12 +186,12 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   // Live tempo/volume edits while playing.
   useEffect(() => {
     if (!playingRef.current) return;
-    engine.setBpm(song.bpm);
-  }, [song.bpm]);
+    engine.setBpm(effBpm);
+  }, [effBpm]);
   useEffect(() => {
     if (!playingRef.current) return;
-    engine.setVolume(song.volume);
-  }, [song.volume]);
+    engine.setVolume(effVolume);
+  }, [effVolume]);
 
   // Foot pedal / keyboard: Space play-stop, arrows prev/next.
   useEffect(() => {
@@ -199,7 +220,7 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
     };
   }, []);
 
-  const bump = (delta: number) => updateSong(song.id, { bpm: song.bpm + delta });
+  const bump = (delta: number) => setBpmOverride(Math.min(300, Math.max(20, effBpm + delta)));
 
   const shownBar = phase === "playing" ? bar : 0;
   const duration = songDurationSec(song);
@@ -210,6 +231,10 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   );
 
   const countInTotal = song.countInBars * song.beatsPerBar;
+  const barsLeft = song.totalBars != null ? Math.max(0, song.totalBars - shownBar) : null;
+  const secondsLeft =
+    barsLeft != null ? Math.round(barsLeft * song.beatsPerBar * (60 / effBpm)) : null;
+  const setComplete = !playing && index === total - 1 && shownBar > 0;
 
   return (
     <div className="anim-rise mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -218,8 +243,12 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         <button
           type="button"
           onClick={() => {
-            stopPlayback();
-            onExit();
+            if (playingRef.current) {
+              setConfirmExit(true);
+            } else {
+              stopPlayback();
+              onExit();
+            }
           }}
           className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-mono text-xs font-bold tracking-[0.14em] text-dim uppercase transition-colors hover:bg-panel2 hover:text-ink"
           aria-label="Back to library"
@@ -239,6 +268,49 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           {playing ? (phase === "countin" ? "Count-in" : "Playing") : "Ready"}
         </div>
       </header>
+
+      {/* Stage state: loudness + screen proof, visible without leaving the song */}
+      <div
+        className="mt-3 flex flex-wrap items-center gap-2"
+        aria-label={`Stage loudness ${Math.round(settings.masterBoost * 100)} percent${settings.limiterOn ? ", limiter on" : ", limiter off"}. Screen ${settings.wakeLock ? "stays on" : "may sleep"}.`}
+      >
+        <span
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 font-mono text-xs font-bold tracking-[0.08em] uppercase ${
+            settings.masterBoost >= 1.9
+              ? "border-amber bg-amber text-[#171203]"
+              : "border-rule bg-panel text-dim"
+          }`}
+        >
+          <Icon name="zap" size={16} filled />
+          Boost {Math.round(settings.masterBoost * 100)}%
+          {settings.masterBoost >= 1.9 ? " · Stage Loud" : ""}
+        </span>
+        <span
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 font-mono text-xs font-bold uppercase ${
+            settings.limiterOn ? "border-rule2 bg-panel2 text-ink" : "border-rule bg-panel text-faint"
+          }`}
+        >
+          Limiter {settings.limiterOn ? "On" : "Off"}
+        </span>
+        <span
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 font-mono text-xs font-bold uppercase ${
+            settings.wakeLock ? "border-rule2 bg-panel2 text-ink" : "border-rule bg-panel text-faint"
+          }`}
+        >
+          <Icon name="lock" size={15} />
+          Screen {settings.wakeLock ? "Awake" : "May sleep"}
+        </span>
+        {onOpenSettings ? (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Open loudness settings (playback continues)"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-rule2 px-3 font-mono text-xs font-bold tracking-[0.08em] text-dim uppercase transition-colors hover:border-amber hover:text-amber"
+          >
+            <Icon name="gear" size={16} /> Loudness
+          </button>
+        ) : null}
+      </div>
 
       {/* Current song */}
       <div className="pt-5 text-center">
@@ -271,9 +343,9 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           />
         ) : null}
 
-        <div className="flex items-start gap-2" aria-label={`Tempo ${song.bpm} beats per minute`}>
+        <div className="flex items-start gap-2" aria-label={`Tempo ${effBpm} beats per minute${bpmOverride != null ? `, stage override (saved ${song.bpm})` : ", as saved"}`}>
           <span className="font-mono text-[7.5rem] leading-none font-extrabold tracking-[-0.04em] text-ink tabular-nums sm:text-[10rem]">
-            {song.bpm}
+            {effBpm}
           </span>
           <span className="mt-5 font-mono text-lg font-bold tracking-[0.2em] text-amber uppercase sm:mt-7">BPM</span>
         </div>
@@ -309,7 +381,17 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         )}
 
         <div className="font-mono text-xs font-bold tracking-[0.18em] text-faint uppercase" aria-live="polite">
-          {playing ? (phase === "countin" ? "Get ready…" : `Bar ${shownBar || 1}`) : "Press play — count-in first"}
+          {setComplete
+            ? "Set complete — nice one"
+            : playing
+              ? phase === "countin"
+                ? "Get ready…"
+                : song.totalBars != null
+                  ? `Bar ${shownBar || 1} of ${song.totalBars}${barsLeft != null ? ` · ${barsLeft} to go${secondsLeft != null ? ` · ≈${formatDuration(secondsLeft)}` : ""}` : ""}`
+                  : `Bar ${shownBar || 1}`
+              : song.countInBars > 0
+                ? "Press play — count-in first"
+                : "Press play"}
         </div>
       </div>
 
@@ -330,14 +412,14 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
             min={20}
             max={300}
             step={1}
-            value={song.bpm}
-            style={rangeFillStyle(song.bpm, 20, 300)}
-            onChange={(e) => updateSong(song.id, { bpm: Number(e.target.value) })}
+            value={effBpm}
+            style={rangeFillStyle(effBpm, 20, 300)}
+            onChange={(e) => setBpmOverride(Number(e.target.value))}
             aria-label="Tempo in BPM"
           />
           <div className="flex justify-between font-mono text-[11px] font-bold text-faint tabular-nums">
             <span>20</span>
-            <span>300</span>
+            <span>{bpmOverride != null ? <span className="text-amber" title="Stage override — saved tempo differs">● {effBpm}*</span> : "300"}</span>
           </div>
         </div>
         <button
@@ -349,6 +431,48 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           <Icon name="plus" size={28} />
         </button>
       </div>
+
+      {hasOverride ? (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber/60 bg-amber/10 px-4 py-3"
+          role="status"
+        >
+          <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-amber uppercase">
+            Stage override{bpmOverride != null ? ` · ${effBpm} BPM (saved ${song.bpm})` : ""}
+            {volOverride != null ? ` · ${Math.round(effVolume * 100)}% (saved ${Math.round(song.volume * 100)}%)` : ""}
+          </span>
+          <span className="ml-auto flex gap-2">
+            {bpmOverride != null ? (
+              <button
+                type="button"
+                onClick={() => updateSong(song.id, { bpm: bpmOverride })}
+                className="min-h-11 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
+              >
+                Save tempo
+              </button>
+            ) : null}
+            {volOverride != null ? (
+              <button
+                type="button"
+                onClick={() => updateSong(song.id, { volume: volOverride })}
+                className="min-h-11 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
+              >
+                Save volume
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setBpmOverride(null);
+                setVolOverride(null);
+              }}
+              className="min-h-11 rounded-lg border border-rule2 bg-panel px-3 font-mono text-xs font-bold tracking-[0.1em] text-ink uppercase"
+            >
+              Revert
+            </button>
+          </span>
+        </div>
+      ) : null}
 
       {/* Transport */}
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -391,13 +515,18 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         Space = play/stop · ←/→ = prev/next (foot pedal)
       </p>
 
+      {song.notes ? (
+        <p className="mt-3 rounded-2xl border border-rule bg-panel px-4 py-3 text-sm text-dim">{song.notes}</p>
+      ) : null}
+
       {/* Volume */}
       <div className="mt-4 rounded-2xl border border-rule bg-panel px-4 py-3">
         <div className="flex items-center gap-3">
           <Icon name="volume" size={20} className="shrink-0 text-amber" />
           <span className="font-mono text-[11px] font-bold tracking-[0.18em] text-faint uppercase">Volume</span>
           <span className="ml-auto font-mono text-sm font-bold text-ink tabular-nums">
-            {Math.round(song.volume * 100)}%
+            {Math.round(effVolume * 100)}%
+            {volOverride != null ? <span className="ml-1 text-amber" title="Stage override — saved volume differs">●</span> : null}
           </span>
         </div>
         <input
@@ -406,9 +535,9 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           min={0}
           max={1}
           step={0.01}
-          value={song.volume}
-          style={rangeFillStyle(song.volume, 0, 1)}
-          onChange={(e) => updateSong(song.id, { volume: Number(e.target.value) })}
+          value={effVolume}
+          style={rangeFillStyle(effVolume, 0, 1)}
+          onChange={(e) => setVolOverride(Number(e.target.value))}
           aria-label="Song volume"
         />
       </div>
@@ -452,12 +581,12 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
                     {s.artist ? <span className="ml-2 text-sm font-normal text-faint">{s.artist}</span> : null}
                   </span>
                   {isNext ? (
-                    <span className="shrink-0 rounded-[4px] border-2 border-amber px-1.5 py-0.5 font-mono text-[10px] font-extrabold tracking-[0.18em] text-amber uppercase">
+                    <span className="shrink-0 rounded-[4px] border-2 border-amber px-1.5 py-0.5 font-mono text-[11px] font-extrabold tracking-[0.18em] text-amber uppercase">
                       Next
                     </span>
                   ) : null}
                   <span className={`shrink-0 font-mono text-sm font-bold tabular-nums ${isCurrent ? "text-amber" : "text-dim"}`}>
-                    {s.bpm}
+                    {isCurrent ? effBpm : s.bpm}
                   </span>
                 </button>
               </li>
@@ -466,8 +595,39 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         </ol>
       </section>
 
-      {song.notes ? (
-        <p className="mt-4 rounded-2xl border border-rule bg-panel px-4 py-3 text-sm text-dim">{song.notes}</p>
+      {confirmExit ? (
+        <div
+          className="fixed inset-0 z-40 grid place-items-end bg-black/70 p-4 sm:place-items-center"
+          role="alertdialog"
+          aria-label="Stop the click and leave performance?"
+        >
+          <div className="anim-rise w-full max-w-sm rounded-3xl border border-rule bg-panel p-5">
+            <h2 className="font-cond text-2xl font-bold tracking-wide uppercase">Stop the click?</h2>
+            <p className="mt-2 text-sm text-dim">
+              You’re mid-song. Leaving stops the metronome for the whole band.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="min-h-12 rounded-xl border border-rule bg-panel2 font-semibold text-ink"
+              >
+                Keep playing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmExit(false);
+                  stopPlayback();
+                  onExit();
+                }}
+                className="min-h-12 rounded-xl bg-red font-semibold text-white"
+              >
+                Stop + exit
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

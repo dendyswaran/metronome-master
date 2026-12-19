@@ -17,6 +17,9 @@ function AppShell() {
   const { data, songsById, activeSetlist, createSong } = useStore();
   const [view, setView] = useState<View>({ name: "library" });
   const [perfIndex, setPerfIndex] = useState(0);
+  // Settings opened FROM performance: overlays Perform without unmounting it,
+  // so the click keeps playing while loudness is adjusted on stage.
+  const [settingsFromStage, setSettingsFromStage] = useState(false);
 
   const queue = useMemo(() => {
     if (!activeSetlist) return [];
@@ -86,7 +89,18 @@ function AppShell() {
           onJump={(i) => setPerfIndex(i)}
           onDone={() => setPerfIndex((i) => Math.min(queue.length - 1, i + 1))}
           onExit={() => setView({ name: "library" })}
+          onOpenSettings={() => setSettingsFromStage(true)}
         />
+        {settingsFromStage ? (
+          <div
+            className="fixed inset-0 z-50 overflow-y-auto bg-ground"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Loudness settings — playback continues"
+          >
+            <SettingsScreen onBack={() => setSettingsFromStage(false)} />
+          </div>
+        ) : null}
         </main>
         <UpdatePrompt />
       </>

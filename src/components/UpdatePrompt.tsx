@@ -29,7 +29,7 @@ export function UpdatePrompt() {
 
   useEffect(() => {
     if (!offlineReady) return;
-    const t = window.setTimeout(() => setOfflineReady(false), 4000);
+    const t = window.setTimeout(() => setOfflineReady(false), 2500);
     return () => window.clearTimeout(t);
   }, [offlineReady]);
 
@@ -37,7 +37,7 @@ export function UpdatePrompt() {
 
   return (
     <div
-      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-center gap-3 rounded-2xl border border-amber bg-panel px-4 py-3 shadow-2xl"
+      className="fixed inset-x-4 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.5rem)] z-50 mx-auto flex max-w-lg items-center gap-3 rounded-2xl border border-amber bg-panel px-4 py-3 shadow-2xl"
       role="alert"
     >
       <Icon name="refresh" size={22} className="shrink-0 text-amber" />

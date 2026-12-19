@@ -139,7 +139,24 @@ export function SongEditor({ songId, onBack, onDeleted }: Props) {
           <div className="rounded-2xl border border-rule bg-panel p-4">
             <div className="flex items-end justify-between gap-3">
               <div className="flex items-baseline gap-2">
-                <span className="font-mono text-6xl leading-none font-extrabold text-ink tabular-nums">{song.bpm}</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={20}
+                  max={300}
+                  step={1}
+                  value={song.bpm}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (!Number.isNaN(n)) set({ bpm: n });
+                  }}
+                  onBlur={(e) => {
+                    const n = Number(e.target.value);
+                    set({ bpm: Number.isNaN(n) || e.target.value === "" ? song.bpm : n });
+                  }}
+                  aria-label="Tempo in BPM (type a number)"
+                  className="w-36 bg-transparent font-mono text-6xl leading-none font-extrabold text-ink tabular-nums focus:outline-none"
+                />
                 <span className="font-mono text-xs font-bold tracking-[0.2em] text-amber uppercase">BPM</span>
               </div>
               <div className="flex gap-2">
@@ -188,8 +205,8 @@ export function SongEditor({ songId, onBack, onDeleted }: Props) {
                 {tappedBpm != null ? (
                   <>
                     <div className="font-mono text-2xl font-extrabold text-ink tabular-nums">{tappedBpm}</div>
-                    <button type="button" onClick={applyTap} className="font-mono text-[11px] font-bold tracking-[0.14em] text-amber uppercase hover:underline">
-                      Apply
+                    <button type="button" onClick={applyTap} className="mt-1.5 min-h-11 rounded-lg bg-amber px-4 font-mono text-xs font-bold tracking-[0.12em] text-[#171203] uppercase active:scale-95">
+                      Apply {tappedBpm}
                     </button>
                   </>
                 ) : (
@@ -241,7 +258,7 @@ export function SongEditor({ songId, onBack, onDeleted }: Props) {
                     className={`min-h-11 flex-1 text-left font-semibold ${active ? "text-ink" : "text-dim"}`}
                   >
                     {CLICK_SOUND_LABELS[key]}
-                    {active ? <span className="ml-2 font-mono text-[10px] font-bold tracking-[0.18em] text-amber uppercase">Selected</span> : null}
+                    {active ? <span className="ml-2 font-mono text-[11px] font-bold tracking-[0.18em] text-amber uppercase">Selected</span> : null}
                   </button>
                   <button
                     type="button"

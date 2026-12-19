@@ -42,6 +42,12 @@ typography:
     fontWeight: 800
     lineHeight: 1
     letterSpacing: "-0.04em"
+  bpm-performance-lg:
+    fontFamily: "JetBrains Mono, ui-monospace, SF Mono, Menlo, monospace"
+    fontSize: "10rem"
+    fontWeight: 800
+    lineHeight: 1
+    letterSpacing: "-0.04em"
   bpm-row:
     fontFamily: "JetBrains Mono, ui-monospace, SF Mono, Menlo, monospace"
     fontSize: "1.25rem"
