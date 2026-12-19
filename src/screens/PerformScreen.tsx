@@ -36,6 +36,13 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   const [bpmOverride, setBpmOverride] = useState<number | null>(null);
   const [volOverride, setVolOverride] = useState<number | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
+  // Held-lock truth: "Screen Awake" must reflect the real sentinel, not the
+  // preference. held = lock acquired; failed = requested but not held.
+  const [wakeHeld, setWakeHeld] = useState(false);
+  const [wakeFailed, setWakeFailed] = useState(false);
+  // Final bar count preserved through the idle transition so the end state renders.
+  const [finalBar, setFinalBar] = useState(0);
+  const [discardNotice, setDiscardNotice] = useState(false);
   const overrideSongIdRef = useRef<string | null>(null);
 
   const effBpm = bpmOverride ?? song.bpm;
@@ -77,6 +84,8 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
     engine.applySettings(settings);
     playingRef.current = true;
     setPlaying(true);
+    setFinalBar(0);
+    setDiscardNotice(false);
     setPhase(engineSong().countInBars > 0 ? "countin" : "playing");
     setBeat(null);
     setCountInBeat(null);
@@ -112,6 +121,7 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           setPhase("idle");
           setBeat(null);
           setCountInBeat(null);
+          setFinalBar((prev) => Math.max(prev, songRef.current.totalBars ?? 0));
         }
       },
     });
@@ -124,6 +134,7 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
     setPhase("idle");
     setBeat(null);
     setCountInBeat(null);
+    setFinalBar(0);
   }
 
   const toggle = () => {
@@ -131,20 +142,42 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
     else startPlayback();
   };
 
-  // Wake lock while playing (re-acquired on visibility regain).
+  // Wake lock while playing (re-acquired on visibility regain). The strip
+  // shows the lock's real state: held, lost, or pending — never the toggle.
   useEffect(() => {
-    if (!playing || !settings.wakeLock) return;
+    if (!playing || !settings.wakeLock) {
+      setWakeHeld(false);
+      setWakeFailed(false);
+      return;
+    }
     let cancelled = false;
     const acquire = async () => {
       try {
         const nav = navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<WakeLockSentinel> } };
-        if (nav.wakeLock) {
-          const lock = await nav.wakeLock.request("screen");
-          if (cancelled) void lock.release();
-          else wakeLockRef.current = lock;
+        if (!nav.wakeLock) {
+          if (!cancelled) setWakeFailed(true);
+          return;
         }
+        const lock = await nav.wakeLock.request("screen");
+        if (cancelled) {
+          void lock.release();
+          return;
+        }
+        wakeLockRef.current = lock;
+        setWakeHeld(true);
+        setWakeFailed(false);
+        lock.addEventListener("release", () => {
+          if (wakeLockRef.current === lock) wakeLockRef.current = null;
+          if (!cancelled) {
+            setWakeHeld(false);
+            setWakeFailed(true);
+          }
+        });
       } catch {
-        /* unsupported or denied — playback continues */
+        if (!cancelled) {
+          setWakeHeld(false);
+          setWakeFailed(true);
+        }
       }
     };
     void acquire();
@@ -164,10 +197,18 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   // (triggered by the change effect below) reads the saved values.
   useEffect(() => {
     if (overrideSongIdRef.current !== song.id) {
+      const hadOverride =
+        overrideSongIdRef.current != null && (bpmOverride != null || volOverride != null);
       overrideSongIdRef.current = song.id;
       setBpmOverride(null);
       setVolOverride(null);
+      if (hadOverride) {
+        setDiscardNotice(true);
+        const t = window.setTimeout(() => setDiscardNotice(false), 6000);
+        return () => window.clearTimeout(t);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song.id]);
 
   // Song change while playing: restart click at the new song's tempo.
@@ -234,7 +275,21 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
   const barsLeft = song.totalBars != null ? Math.max(0, song.totalBars - shownBar) : null;
   const secondsLeft =
     barsLeft != null ? Math.round(barsLeft * song.beatsPerBar * (60 / effBpm)) : null;
-  const setComplete = !playing && index === total - 1 && shownBar > 0;
+  const setComplete = !playing && index === total - 1 && finalBar > 0;
+  const wakeState: "held" | "lost" | "off" = !settings.wakeLock
+    ? "off"
+    : wakeHeld
+      ? "held"
+      : playing || wakeFailed
+        ? "lost"
+        : "off";
+  const headerStatus = setComplete
+    ? "Set complete"
+    : playing
+      ? phase === "countin"
+        ? "Count-in"
+        : "Playing"
+      : "Ready";
 
   return (
     <div className="anim-rise mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -265,14 +320,14 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
           aria-live="polite"
         >
           <span className={`h-2 w-2 rounded-full ${playing ? "bg-green" : "bg-rule2"}`} />
-          {playing ? (phase === "countin" ? "Count-in" : "Playing") : "Ready"}
+          {headerStatus}
         </div>
       </header>
 
       {/* Stage state: loudness + screen proof, visible without leaving the song */}
       <div
         className="mt-3 flex flex-wrap items-center gap-2"
-        aria-label={`Stage loudness ${Math.round(settings.masterBoost * 100)} percent${settings.limiterOn ? ", limiter on" : ", limiter off"}. Screen ${settings.wakeLock ? "stays on" : "may sleep"}.`}
+        aria-label={`Stage loudness ${Math.round(settings.masterBoost * 100)} percent${settings.limiterOn ? ", limiter on" : ", limiter off"}. Screen ${wakeState === "held" ? "held awake" : wakeState === "lost" ? "lock lost — screen may sleep" : "lock off"}.`}
       >
         <span
           className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 font-mono text-xs font-bold tracking-[0.08em] uppercase ${
@@ -294,11 +349,16 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         </span>
         <span
           className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 font-mono text-xs font-bold uppercase ${
-            settings.wakeLock ? "border-rule2 bg-panel2 text-ink" : "border-rule bg-panel text-faint"
+            wakeState === "held"
+              ? "border-rule2 bg-panel2 text-ink"
+              : wakeState === "lost"
+                ? "border-red bg-red/15 text-red"
+                : "border-rule bg-panel text-faint"
           }`}
+          role={wakeState === "lost" ? "alert" : undefined}
         >
           <Icon name="lock" size={15} />
-          Screen {settings.wakeLock ? "Awake" : "May sleep"}
+          {wakeState === "held" ? "Screen Held" : wakeState === "lost" ? "Screen Lost" : "Screen Off"}
         </span>
         {onOpenSettings ? (
           <button
@@ -385,7 +445,7 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
             ? "Set complete — nice one"
             : playing
               ? phase === "countin"
-                ? "Get ready…"
+                ? null
                 : song.totalBars != null
                   ? `Bar ${shownBar || 1} of ${song.totalBars}${barsLeft != null ? ` · ${barsLeft} to go${secondsLeft != null ? ` · ≈${formatDuration(secondsLeft)}` : ""}` : ""}`
                   : `Bar ${shownBar || 1}`
@@ -432,47 +492,62 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         </button>
       </div>
 
-      {hasOverride ? (
-        <div
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber/60 bg-amber/10 px-4 py-3"
-          role="status"
-        >
-          <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-amber uppercase">
-            Stage override{bpmOverride != null ? ` · ${effBpm} BPM (saved ${song.bpm})` : ""}
-            {volOverride != null ? ` · ${Math.round(effVolume * 100)}% (saved ${Math.round(song.volume * 100)}%)` : ""}
-          </span>
-          <span className="ml-auto flex gap-2">
-            {bpmOverride != null ? (
+      {/* Reserved override slot: transport never shifts when this appears. */}
+      <div className="mt-3 min-h-[82px]" aria-live="polite">
+        {discardNotice && !hasOverride ? (
+          <div className="flex min-h-[82px] flex-col justify-center gap-2 rounded-2xl border border-rule bg-panel px-3 py-2">
+            <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-dim uppercase">
+              Stage tweaks from the last song weren’t saved
+            </span>
+          </div>
+        ) : hasOverride ? (
+          <div
+            className="flex min-h-[82px] flex-col justify-center gap-2 rounded-2xl border border-amber/60 bg-amber/10 px-3 py-2"
+            role="status"
+          >
+            <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-amber uppercase">
+              Stage override{bpmOverride != null ? ` · ${effBpm} BPM (saved ${song.bpm})` : ""}
+              {volOverride != null ? ` · ${Math.round(effVolume * 100)}% (saved ${Math.round(song.volume * 100)}%)` : ""}
+            </span>
+            <span className="flex flex-wrap gap-2">
+              {bpmOverride != null ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateSong(song.id, { bpm: bpmOverride });
+                    setBpmOverride(null);
+                  }}
+                  className="min-h-9 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
+                >
+                  Save tempo
+                </button>
+              ) : null}
+              {volOverride != null ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateSong(song.id, { volume: volOverride });
+                    setVolOverride(null);
+                  }}
+                  className="min-h-9 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
+                >
+                  Save volume
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={() => updateSong(song.id, { bpm: bpmOverride })}
-                className="min-h-11 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
+                onClick={() => {
+                  setBpmOverride(null);
+                  setVolOverride(null);
+                }}
+                className="min-h-9 rounded-lg border border-rule2 bg-panel px-3 font-mono text-xs font-bold tracking-[0.1em] text-ink uppercase"
               >
-                Save tempo
+                Revert
               </button>
-            ) : null}
-            {volOverride != null ? (
-              <button
-                type="button"
-                onClick={() => updateSong(song.id, { volume: volOverride })}
-                className="min-h-11 rounded-lg bg-amber px-3 font-mono text-xs font-bold tracking-[0.1em] text-[#171203] uppercase"
-              >
-                Save volume
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                setBpmOverride(null);
-                setVolOverride(null);
-              }}
-              className="min-h-11 rounded-lg border border-rule2 bg-panel px-3 font-mono text-xs font-bold tracking-[0.1em] text-ink uppercase"
-            >
-              Revert
-            </button>
-          </span>
-        </div>
-      ) : null}
+            </span>
+          </div>
+        ) : null}
+      </div>
 
       {/* Transport */}
       <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -515,9 +590,6 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
         Space = play/stop · ←/→ = prev/next (foot pedal)
       </p>
 
-      {song.notes ? (
-        <p className="mt-3 rounded-2xl border border-rule bg-panel px-4 py-3 text-sm text-dim">{song.notes}</p>
-      ) : null}
 
       {/* Volume */}
       <div className="mt-4 rounded-2xl border border-rule bg-panel px-4 py-3">
@@ -579,6 +651,11 @@ export function PerformScreen({ song, index, total, onPrev, onNext, onJump, queu
                   >
                     {s.title || "Untitled song"}
                     {s.artist ? <span className="ml-2 text-sm font-normal text-faint">{s.artist}</span> : null}
+                    {isCurrent && s.notes ? (
+                      <span className="mt-1 line-clamp-2 block text-sm font-normal whitespace-normal text-dim">
+                        {s.notes}
+                      </span>
+                    ) : null}
                   </span>
                   {isNext ? (
                     <span className="shrink-0 rounded-[4px] border-2 border-amber px-1.5 py-0.5 font-mono text-[11px] font-extrabold tracking-[0.18em] text-amber uppercase">

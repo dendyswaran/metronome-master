@@ -4,6 +4,7 @@ import { LibraryScreen } from "./screens/LibraryScreen";
 import { SongEditor } from "./screens/SongEditor";
 import { PerformScreen } from "./screens/PerformScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { LoudnessSheet } from "./screens/LoudnessSheet";
 import { UpdatePrompt } from "./components/UpdatePrompt";
 import { engine } from "./lib/engine";
 
@@ -92,14 +93,7 @@ function AppShell() {
           onOpenSettings={() => setSettingsFromStage(true)}
         />
         {settingsFromStage ? (
-          <div
-            className="fixed inset-0 z-50 overflow-y-auto bg-ground"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Loudness settings — playback continues"
-          >
-            <SettingsScreen onBack={() => setSettingsFromStage(false)} />
-          </div>
+          <LoudnessSheet onClose={() => setSettingsFromStage(false)} />
         ) : null}
         </main>
         <UpdatePrompt />
