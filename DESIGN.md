@@ -13,7 +13,9 @@ colors:
   faint: "#978f80"
   amber: "#ffb000"
   amber-deep: "#d98e00"
+  amber-ink: "#171203"
   red: "#ff5147"
+  on-red: "#ffffff"
   green: "#41d97e"
 typography:
   display:
@@ -137,7 +139,7 @@ components:
     rounded: "{rounded.chip}"
     size: "96px"
   transport-stop:
-    backgroundColor: "{colors.red}"
+    backgroundColor: "rgb(255 81 71 / 0.15)"
     textColor: "{colors.red}"
     rounded: "{rounded.chip}"
     size: "96px"
@@ -146,6 +148,11 @@ components:
     typography: "{typography.label-mono}"
     rounded: "{rounded.stamp}"
     padding: "2px 8px"
+  stamp-next:
+    textColor: "{colors.amber}"
+    typography: "{typography.label-mono}"
+    rounded: "{rounded.stamp}"
+    padding: "2px 6px"
 ---
 
 # Design System: MetronomeMaster
@@ -182,11 +189,11 @@ A restrained, stepped dark-neutral system warmed toward paper, with a single sig
 - **Paper Ink** (#f5f1e8): primary text everywhere — 16.17:1 on panel, 17.23:1 on ground. Never pure white; the warmth is the paper cue.
 - **Dim Ink** (#bdb6a8): secondary text — artist lines, inactive labels, unplayed Tonight rows. 9.05:1 on panel, 8.52:1 on raised panel: comfortably AA for body text.
 - **Faint Ink** (#978f80): micro-labels, order numerals, hints, placeholders, played-song text, and slider end labels. 5.69:1 on panel and 5.36:1 on raised panel — passes AA for normal text on panel, but the build leans on it mostly at 11px bold uppercase and decorative positions; treat it as large/secondary-text only and never as the sole carrier of meaning.
-- **Amber Ink** (#171203): text on amber fills (CTAs, active chips, play button, selected segmented cells, slider thumbs' ring contrast). 10.20:1 on amber. Ink on amber would be 1.63:1 — never do it.
-- **On Red** (#ffffff): text on the solid red danger buttons (Delete, Reset everything). 3.22:1 — large/bold button labels only; this is the shipped pairing, not a body-text pairing.
+- **Amber Ink** (#171203): text on amber fills (CTAs, active chips, play button, selected segmented cells, text selection). 10.20:1 on amber. Ink (#f5f1e8) on amber would be 1.63:1 — never do it.
 
 ### Status (reserved)
 - **Stop Red** (#ff5147): the playing stop button (border, 15% fill, red glyph), danger icon buttons, delete/reset actions and confirms, and the danger Stamp tone. As text on panel it is 5.66:1. It never appears as decoration or selection.
+- **On Red** (#ffffff): text on the solid red danger buttons (Delete, Reset everything). 3.22:1 — large/bold button labels only; this is the shipped pairing, not a body-text pairing.
 - **Live Green** (#41d97e): the playing status dot and "Playing / Count-in" word in the performance header only. 9.94:1 on panel. Has no other job.
 - **Amber Deep** (#d98e00): defined in `@theme` (6.79:1 on panel) but unused by any shipped component. Recorded so the token is not lost; do not build new surfaces on it until the build adopts it.
 
@@ -250,7 +257,7 @@ Flat by default, tonal by design. Surfaces separate by the stepped ramp and hair
 
 ## Shapes
 
-Round where the hand lands, square where the stamp falls. Panels and cards use a generous 16px radius (rounded-2xl); modals use 24px (rounded-3xl) and present as bottom sheets on phones, centered dialogs at ≥640px. Inputs, segmented controls, and editor buttons use 12px (rounded-xl); icon buttons and the back affordance use 8px (rounded-lg). Chips, the toggle, beat dots, and the transport button are full pills/circles (rounded-full). The two stamps — OPENER on the first run-sheet row and NEXT on tonight's list — are deliberately near-square at 4px with a 2px amber border, rotated -8deg by their stamp-in animation, like ink hitting paper. The downbeat frame-flash is a 24px-radius amber outline that pulses once per bar.
+Round where the hand lands, square where the stamp falls. Panels and cards use a generous 16px radius (rounded-2xl); modals use 24px (rounded-3xl) and present as bottom sheets on phones, centered dialogs at ≥640px. Inputs, segmented controls, and editor buttons use 12px (rounded-xl); icon buttons and the back affordance use 8px (rounded-lg). Chips, the toggle, beat dots, and the transport button are full pills/circles (rounded-full). The stamps are deliberately near-square at 4px with a 2px amber border, like ink hitting paper. Only the library's OPENER stamp carries the stamp-in animation and its resting -8deg rotation; the performance NEXT badge is upright and static — a status tag, not a landing stamp. The downbeat frame-flash is a 24px-radius amber outline that pulses once per bar.
 
 Borders are the sheet's ruling: 1px hairlines (#2b2822) inside panels, a 1px panel border around sheet containers, dashed 1px (#403b31) for empty states and the NEW SET chip, and one 2px ink rule under the masthead. Selection is never implied by shape alone — the amber fill, tint, or stamp always pairs with it.
 
@@ -300,7 +307,7 @@ Grouped choices are pills-in-a-well: a 12px-radius panel well with 1px rule bord
 Stamps (OPENER, NEXT, danger tone) are mono 11px extrabold uppercase, tracking 0.22em, 2px colored border, 4px radius, 8px horizontal padding — and they land rotated -8deg via a 240ms stamp-in (scale 1.6 → 0.96 → 1). Icons are one drawn stroke system (`src/components/ui.tsx`): 24px viewBox, 1.9px stroke, round caps/joins, currentColor throughout, with filled exceptions for play/stop/prev/next/zap and a custom sliders-style "gear" (three lines, ground-filled knobs). Icon buttons are 44px minimum, transparent with a rule border on hover (red at 40% border / 10% fill for danger).
 
 ### Range Sliders
-One slider system, two thumb sizes. Track is 6px pill-shaped: amber fill to the `--fill` percentage over rule2 remainder (WebKit via gradient; Firefox via `::-moz-range-progress`). The standard thumb is 30px ink with a 3px amber ring and black drop shadow; the `.range-stage` variant grows it to 40px for stage-critical sliders (tempo, volume, master boost). The whole input is a 44px-tall touch strip.
+One slider system, two thumb sizes. Track is 6px pill-shaped: amber fill to the `--fill` percentage over rule2 remainder (WebKit via gradient; Firefox via `::-moz-range-progress`). The standard thumb is 30px ink with a 3px amber ring and black drop shadow (24px in Firefox); the `.range-stage` variant grows it to 40px (34px in Firefox) for stage-critical sliders (tempo, volume, master boost). The whole input is a 44px-tall touch strip.
 
 ### Modals, Toasts & Prompts
 Confirm dialogs (delete set/song, reset) are bottom sheets on phones and centered cards at ≥640px: 24px radius, panel fill, rule border, condensed title, dim explanation, two 48px buttons (panel2 ghost + solid red confirm) over a `rgb(0 0 0 / 0.7)` scrim. The toast and service-worker update prompt are floating panel cards with amber borders and the stock shadow-2xl, pinned 16px from the viewport edges with safe-area respect.
